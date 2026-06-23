@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GitHub Dev Card Generator V2</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #0d1117;
+            font-family: 'Inter', sans-serif;
+            color: #c9d1d9;
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .glass-panel {
+            background: rgba(22, 27, 34, 0.8);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(48, 54, 61, 1);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+        }
+        .btn-gradient {
+            background: linear-gradient(90deg, #2188ff 0%, #803df5 100%);
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .btn-gradient:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px -5px rgba(33, 136, 255, 0.5);
+            filter: brightness(1.1);
+        }
+        .btn-gradient:active {
+            transform: translateY(0);
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+        .animate-pulse-custom {
+            animation: pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        .fade-in {
+            animation: fadeIn 0.8s ease-out forwards;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        input:focus {
+            outline: none;
+            border-color: #2188ff;
+            box-shadow: 0 0 0 3px rgba(33, 136, 255, 0.3);
+        }
+        iframe {
+            border: none;
+            width: 100%;
+            height: 480px;
+            background: transparent;
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-8">
+    <div class="w-full max-w-[600px] glass-panel rounded-3xl p-8 sm:p-12 space-y-8 fade-in">
+        <div class="text-center space-y-2">
+            <h1 class="text-4xl sm:text-5xl font-extrabold text-white tracking-tight">GitHub Dev Card</h1>
+            <p class="text-gray-400 text-lg">Enter any public GitHub username to generate a professional card.</p>
+        </div>
+
+        <div class="space-y-4">
+            <div class="relative">
+                <input type="text" id="username" placeholder="e.g. torvalds" 
+                       class="w-full bg-[#0d1117] border border-[#30363d] text-white px-6 py-4 rounded-2xl text-lg transition-all">
+            </div>
+            <button id="generate-btn" onclick="generateCard()" 
+                    class="w-full btn-gradient text-white font-bold py-4 rounded-2xl text-lg shadow-lg">
+                Generate Card
+            </button>
+        </div>
+
+        <!-- Loading State -->
+        <div id="loading" class="hidden space-y-4">
+            <div class="flex items-center space-x-4 animate-pulse-custom">
+                <div class="w-16 h-16 bg-gray-700 rounded-full"></div>
+                <div class="flex-1 space-y-2">
+                    <div class="h-4 bg-gray-700 rounded w-3/4"></div>
+                    <div class="h-3 bg-gray-700 rounded w-1/2"></div>
+                </div>
+            </div>
+            <div class="h-48 bg-gray-700 rounded-2xl animate-pulse-custom"></div>
+            <p class="text-center text-sm text-gray-500 italic">Gemini is analyzing the profile and designing your card...</p>
+        </div>
+
+        <!-- Result Area -->
+        <div id="result" class="hidden space-y-6">
+            <div id="card-container" class="rounded-2xl overflow-hidden border border-[#30363d] shadow-2xl bg-[#161b22]">
+                <!-- Iframe will be injected here -->
+            </div>
+            
+            <div class="grid grid-cols-2 gap-4">
+                <button onclick="copyToClipboard()" 
+                        class="flex items-center justify-center space-x-2 bg-[#21262d] hover:bg-[#30363d] text-white py-3 rounded-xl border border-[#30363d] transition-colors">
+                    <span>🔗 Copy Link</span>
+                </button>
+                <button onclick="shareWhatsApp()" 
+                        class="flex items-center justify-center space-x-2 bg-[#23d366] hover:bg-[#1ebe5d] text-white py-3 rounded-xl transition-colors">
+                    <span>📱 WhatsApp</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Error State -->
+        <div id="error" class="hidden p-4 bg-red-900/20 border border-red-500/50 rounded-xl text-red-400 text-center">
+            User not found or something went wrong. Please check the username.
+        </div>
+    </div>
+
+    <script>
+        // BACKEND_URL replacement for Docker, fallback to localhost:8080
+        let BACKEND_URL = "${BACKEND_URL}";
+        if (BACKEND_URL.startsWith("${") || !BACKEND_URL) {
+            BACKEND_URL = "http://localhost:8080";
+        }
+        
+        console.log("Using Backend URL:", BACKEND_URL);
+
+        let currentCardUrl = '';
+
+        async function generateCard() {
+            const usernameInput = document.getElementById('username');
+            const username = usernameInput.value.trim();
+            const loading = document.getElementById('loading');
+            const result = document.getElementById('result');
+            const error = document.getElementById('error');
+            const cardContainer = document.getElementById('card-container');
+            const btn = document.getElementById('generate-btn');
+
+            if (!username) {
+                usernameInput.classList.add('border-red-500');
+                setTimeout(() => usernameInput.classList.remove('border-red-500'), 2000);
+                return;
+            }
+
+            // UI Reset
+            loading.classList.remove('hidden');
+            result.classList.add('hidden');
+            error.classList.add('hidden');
+            btn.disabled = true;
+            btn.style.opacity = '0.5';
+            cardContainer.innerHTML = '';
+
+            try {
+                const response = await fetch(`${BACKEND_URL}/generate`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username })
+                });
+
+                const data = await response.json();
+
+                if (response.ok && data.card_url) {
+                    currentCardUrl = `${BACKEND_URL}${data.card_url}`;
+                    
+                    const iframe = document.createElement('iframe');
+                    iframe.src = currentCardUrl;
+                    iframe.classList.add('fade-in');
+                    cardContainer.appendChild(iframe);
+
+                    loading.classList.add('hidden');
+                    result.classList.remove('hidden');
+                    result.classList.add('fade-in');
+                } else {
+                    throw new Error(data.detail || data.error || 'Server processing error');
+                }
+            } catch (err) {
+                console.error("Error:", err);
+                loading.classList.add('hidden');
+                error.classList.remove('hidden');
+                
+                if (err.name === 'TypeError') {
+                    error.textContent = `Connection Failed: Backend not running at ${BACKEND_URL}`;
+                } else {
+                    error.textContent = `Application Error: ${err.message}`;
+                }
+            } finally {
+                btn.disabled = false;
+                btn.style.opacity = '1';
+            }
+        }
+
+        function copyToClipboard() {
+            if (!currentCardUrl) return;
+            navigator.clipboard.writeText(currentCardUrl).then(() => {
+                alert('Card URL copied to clipboard!');
+            });
+        }
+
+        function shareWhatsApp() {
+            if (!currentCardUrl) return;
+            const text = encodeURIComponent(`Check out my GitHub Dev Card! 🚀 ${currentCardUrl}`);
+            window.open(`https://web.whatsapp.com/send?text=${text}`, '_blank');
+        }
+    </script>
+</body>
+</html>
